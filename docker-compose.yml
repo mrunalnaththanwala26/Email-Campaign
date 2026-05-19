@@ -1,0 +1,82 @@
+services:
+  mongodb:
+    image: mongo:7
+    restart: unless-stopped
+    volumes:
+      - mongo_data:/data/db
+    ports:
+      - "27017:27017"
+
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    restart: unless-stopped
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: "4000"
+      API_PREFIX: /api/v1
+      DB_URI: mongodb://mongodb:27017/email_saas
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
+      REDIS_URL: redis://redis:6379
+      CRON_SCHEDULER_ENABLED: "true"
+      TRACKING_PUBLIC_URL: http://localhost
+      CORS_ORIGIN: http://localhost
+      JWT_SECRET: docker-dev-jwt-secret-must-be-32chars-minimum-change
+      JWT_REFRESH_SECRET: docker-dev-refresh-secret-must-be-32chars-min
+      ENCRYPTION_KEY: "0000000000000000000000000000000000000000000000000000000000000000"
+      RATE_LIMIT_MAX: "500"
+    depends_on:
+      - mongodb
+      - rabbitmq
+      - redis
+    expose:
+      - "4000"
+
+  worker:
+    build:
+      context: ./worker
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      DB_URI: mongodb://mongodb:27017/email_saas
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
+      ENCRYPTION_KEY: "0000000000000000000000000000000000000000000000000000000000000000"
+      MAX_EMAIL_RETRIES: "5"
+      WORKER_PREFETCH: "10"
+      RATE_LIMIT_MS: "150"
+    depends_on:
+      - mongodb
+      - rabbitmq
+
+  web:
+    build:
+      context: .
+      dockerfile: nginx/Dockerfile
+      args:
+        VITE_API_BASE_URL: /api/v1
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    depends_on:
+      - backend
+
+volumes:
+  mongo_data:
